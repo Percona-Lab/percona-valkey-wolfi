@@ -53,8 +53,10 @@ going stale behind their lock files:
 1. `jenkins/scripts/cve-watch.sh percona` resolves the moving tags of every series (`<series>-wolfi`,
    `<series>-distroless-wolfi`, the bundle's `<series>-wolfi`) and scans those digests with grype and trivy, at every
    severity, with the series' VEX documents. The images are public, so it needs no registry login. A series not
-   released yet is skipped; nothing scanned at all, or a registry error, fails the job. Each finding is sorted
-   (`cve-classify.py`, then `relock-check.py` against the Wolfi index and the committed lock files):
+   released yet is skipped; nothing scanned at all, or a registry error, fails the job. A multi-arch tag is scanned
+   per architecture (the digests of its linux/amd64 and linux/arm64 images, reports `watch-<series>-<image>-<amd64|arm64>-*.json`),
+   so a finding of both is counted once for each. Each finding is sorted (`cve-classify.py`, then `relock-check.py`
+   against the Wolfi index of its architecture and that architecture's packages in the committed lock files):
 
    | Action | Meaning | What happens |
    |---|---|---|
