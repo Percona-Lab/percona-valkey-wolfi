@@ -7,7 +7,7 @@ cosign: "cgr.dev/chainguard/cosign@sha256:051861c8b45247c755acfb8ff05bb6741c8ced
 grype: "anchore/grype@sha256:13113eeceab017260370cf540e1d25442c59665fd07d1b09b66d63bb0c282887"
 # aquasec/trivy:latest = 0.76.2
 trivy: "aquasec/trivy@sha256:8f6bb947dbc528902e11f2f5be52f7b519f6a39d5d148f41166f2040499768fb"
-# registry.salsa.debian.org/reproducible-builds/diffoscope:latest
+# registry.salsa.debian.org/reproducible-builds/diffoscope:latest (linux/amd64 only: optional, see mk/tools.mk)
 diffoscope: "registry.salsa.debian.org/reproducible-builds/diffoscope@sha256:833bc8842aebada7068de0c1e1ae7472b42b8bc998b277dbb400a42226444efc"
 # koalaman/shellcheck:stable
 shellcheck: "koalaman/shellcheck@sha256:bb596a0d169b85ddd81d8b6d3a2ff6d5baf5fca10b97f575ebc647c3dff62b3d"
