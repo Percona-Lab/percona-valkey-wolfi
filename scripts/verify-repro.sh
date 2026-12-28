@@ -63,8 +63,14 @@ diffoscope_pair() {
   done
   local html=/work/${results#"$PWD"/}/diffoscope-$name.html
   [[ $results == "$PWD"/* ]] || html=/out/diffoscope-$name.html
-  # diffoscope exits 1 when it finds differences: expected here
-  tool diffoscope "${mounts[@]}" -- --html "$html" "${paths[@]}" || true
+  # diffoscope exits 1 when it finds differences: expected here. Any other status: it did not run (e.g. its image has
+  # no build for this platform); the difference is reported all the same, only without the report.
+  local rc=0
+  tool diffoscope "${mounts[@]}" -- --html "$html" "${paths[@]}" || rc=$?
+  if ((rc > 1)); then
+    log_warn "no diffoscope report for $name: diffoscope did not run (exit $rc)"
+    return 0
+  fi
   log_info "diffoscope report: $results/diffoscope-$name.html"
 }
 

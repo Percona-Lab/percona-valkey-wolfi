@@ -30,6 +30,17 @@ setup() {
   [[ "$output" != *"foo-1-r0.apk"* ]]
 }
 
+@test "apks: diffoscope not runnable here (no image for this platform) -> still DIFF, no report claimed" {
+  printf 'twX' > "$B/bar-1-r0.apk"
+  printf '#!/usr/bin/env bash\necho "no matching manifest for linux/arm64/v8 in the manifest list entries" >&2\nexit 125\n' > "$BATS_TEST_TMPDIR/docker"
+  chmod +x "$BATS_TEST_TMPDIR/docker"
+  DOCKER=$BATS_TEST_TMPDIR/docker run "$ROOT/scripts/verify-repro.sh" apks "$BATS_TEST_TMPDIR/a" "$BATS_TEST_TMPDIR/b"
+  [ "$status" -eq 1 ]
+  [[ "$output" == *"DIFF bar-1-r0"* ]]
+  [[ "$output" == *"no diffoscope report for bar-1-r0"* ]]
+  [[ "$output" != *"diffoscope report:"* ]]
+}
+
 @test "apks: extra file in B -> ONLY-IN-B, exit 1" {
   printf 'x' > "$B/extra-1-r0.apk"
   run "$ROOT/scripts/verify-repro.sh" apks "$BATS_TEST_TMPDIR/a" "$BATS_TEST_TMPDIR/b"
