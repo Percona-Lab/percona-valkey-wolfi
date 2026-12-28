@@ -2,10 +2,10 @@ name: arm64 trial
 
 # Trial of a multi-arch build of one series on GitHub's runners: the packages for x86_64 and aarch64 (melange, each on
 # its own architecture), then one multi-arch image per name (apko, locked anew for both architectures, nothing
-# committed), and the image suites against the official images on both architectures. The aarch64 runner rebuilds
-# the images from the same apks and lock files: the digests must be the x86_64 runner's. Signed with throwaway keys
-# made in the run; nothing is pushed anywhere. Jobs are split because one may run for 6 hours at most; they share the
-# apks through artifacts, and every job that adds apks signs a new index over them (scripts/reindex-repo.sh).
+# committed), and the image and upgrade suites against the official images on both architectures. The aarch64 runner
+# rebuilds the images from the same apks and lock files: the digests must be the x86_64 runner's. Signed with throwaway
+# keys made in the run; nothing is pushed anywhere. Jobs are split because one may run for 6 hours at most; they share
+# the apks through artifacts, and every job that adds apks signs a new index over them (scripts/reindex-repo.sh).
 
 on:
   push:
@@ -209,7 +209,7 @@ jobs:
       - name: Images for both architectures (locked anew, the same on both runners)
         run: make registry-up images-lock
       - name: Image suites (${{ matrix.arch }})
-        run: make test-valkey test-bundle
+        run: make test-valkey test-bundle test-upgrade
       - name: CVE gate, signatures and SBOMs for both architectures
         if: matrix.arch == 'x86_64'
         run: |
