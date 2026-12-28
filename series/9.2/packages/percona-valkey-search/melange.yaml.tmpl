@@ -132,28 +132,21 @@ pipeline:
       grep -q -- '-fno-lto' cmake/Modules/valkey_search.cmake
       if grep -q '^[[:space:]]*add_subdirectory(testing)' CMakeLists.txt vmsdk/CMakeLists.txt; then exit 1; fi
 
-  # simsimd (third_party/simsimd, the vector distance kernels) picks its kernels at run time by reading the CPU's ID
-  # registers with `mrs`, which in user space traps and relies on the kernel to emulate it. On some aarch64 hosts it
-  # does not: on the Jenkins Arm agent (Neoverse N1 class, kernel 6.1 amzn2023) the first FT.SEARCH died with SIGILL
-  # in simsimd_capabilities_arm. The same feature bits come from the kernel's HWCAPs (getauxval), the documented
-  # interface: each register value is rebuilt from them, so the field checks below the reads stay as they are
-  # (DP and FHM of ID_AA64ISAR0, I8MM and BF16 of ID_AA64ISAR1, SVE and AdvSIMD fp16 of ID_AA64PFR0, I8MM and BF16
-  # of ID_AA64ZFR0). Only the Linux aarch64 path changes; x86 and macOS are untouched.
-  - name: simsimd reads the CPU features from the kernel's HWCAPs
+  # simsimd (third_party/simsimd, the vector distance kernels) compiles its CPU probe and some kernels under
+  # `#pragma GCC target("arch=armv8.N-a+...")` with N >= 3 (8.5 for the probe, 8.6 for BF16, 8.4 for FHM). With
+  # Wolfi's default branch protection, GCC then ends those functions with RETAA, an Armv8.3 pointer-authentication
+  # instruction outside the hint space. An Armv8.2 CPU cannot run it: on the Jenkins Arm agent (Neoverse N1 class)
+  # the first FT.SEARCH died with SIGILL at the end of simsimd_capabilities_arm, which every vector search calls.
+  # The pragmas keep their extensions on an Armv8.2 base (the level GCC's own arm_neon.h uses for these
+  # intrinsics), so PAC stays PACIASP/AUTIASP, which older CPUs treat as no-ops. The kernels are unchanged.
+  - name: simsimd target pragmas on an Armv8.2 base (no RETAA on Armv8.2 CPUs)
     runs: |
       set -eu
-      h=search-src/third_party/simsimd/include/simsimd/simsimd.h
-      test "$(grep -c '__asm__ __volatile__("mrs %0, ID_AA64' "$h")" -eq 4
-      sed -i \
-        -e 's~__asm__ __volatile__("mrs %0, ID_AA64ISAR0_EL1" : "=r"(id_aa64isar0_el1));~id_aa64isar0_el1 = ((getauxval(AT_HWCAP) \& HWCAP_ASIMDDP) ? 1UL << 44 : 0) | ((getauxval(AT_HWCAP) \& HWCAP_ASIMDFHM) ? 1UL << 48 : 0);~' \
-        -e 's~__asm__ __volatile__("mrs %0, ID_AA64ISAR1_EL1" : "=r"(id_aa64isar1_el1));~id_aa64isar1_el1 = ((getauxval(AT_HWCAP2) \& HWCAP2_I8MM) ? 1UL << 52 : 0) | ((getauxval(AT_HWCAP2) \& HWCAP2_BF16) ? 1UL << 44 : 0);~' \
-        -e 's~__asm__ __volatile__("mrs %0, ID_AA64PFR0_EL1" : "=r"(id_aa64pfr0_el1));~id_aa64pfr0_el1 = ((getauxval(AT_HWCAP) \& HWCAP_SVE) ? 1UL << 32 : 0) | ((getauxval(AT_HWCAP) \& HWCAP_ASIMDHP) ? 1UL << 20 : 0);~' \
-        -e 's~__asm__ __volatile__("mrs %0, ID_AA64ZFR0_EL1" : "=r"(id_aa64zfr0_el1));~id_aa64zfr0_el1 = ((getauxval(AT_HWCAP2) \& HWCAP2_SVEI8MM) ? 1UL << 44 : 0) | ((getauxval(AT_HWCAP2) \& HWCAP2_SVEBF16) ? 1UL << 20 : 0);~' \
-        -e 's~^#include "spatial.h".*~&\n#if defined(__linux__) \&\& defined(__aarch64__)\n#include <sys/auxv.h>\n#endif~' \
-        "$h"
-      if grep -q 'mrs %0, ID_AA64' "$h"; then exit 1; fi
-      test "$(grep -c 'getauxval(AT_HWCAP' "$h")" -eq 4
-      test "$(grep -c '^#include <sys/auxv.h>$' "$h")" -eq 1
+      d=search-src/third_party/simsimd/include/simsimd
+      grep -q 'target("arch=armv8\.[3-9]-a+sve")' "$d/simsimd.h"
+      sed -i 's/target("arch=armv8\.[3-9]-a+/target("arch=armv8.2-a+/g' "$d"/*.h
+      if grep -n 'arch=armv8\.[3-9]' "$d"/*.h; then exit 1; fi
+      grep -q 'target("arch=armv8.2-a+sve")' "$d/simsimd.h"
 
   # Long: ICU, gRPC with Abseil and Protobuf, then the module (-> .build-release/libsearch.so)
   - name: Build (build.sh, release)
@@ -183,10 +176,11 @@ pipeline:
       export CMAKE_GENERATOR="Unix Makefiles"
       CMAKE_EXTRA_ARGS="-DBUILD_UNIT_TESTS=OFF" ./build.sh --jobs="$(nproc)"
       test -s .build-release/libsearch.so
-      # no ID-register read left in the module (simsimd's were the only ones): see the HWCAP step above
+      # no Armv8.3+ pointer-authentication instruction outside the hint space (RETAA and kin): see the step above
       objdump -d --no-show-raw-insn .build-release/libsearch.so > .build-release/libsearch.dis
       test -s .build-release/libsearch.dis
-      if grep -qiE '\smrs\s.*id_aa64' .build-release/libsearch.dis; then exit 1; fi
+      pauth='\s(e?reta[ab]|bra(a|b|az|bz)|blra(a|b|az|bz)|ldra[ab]|pac(ia|ib|da|db|ga|iza|izb|dza|dzb)|aut(ia|ib|da|db|iza|izb|dza|dzb)|xpac[id])(\s|$)'
+      if grep -qiE "$pauth" .build-release/libsearch.dis; then grep -iE "$pauth" .build-release/libsearch.dis | head; exit 1; fi
       rm -f .build-release/libsearch.dis
       # the post-build check ran (a silent skip would hide an allocator problem): rerun it to see its verdict
       bash ci/check_module_allocators.sh .build-release/libsearch.so .build-release | tail -n1 | grep -q 'OK'
