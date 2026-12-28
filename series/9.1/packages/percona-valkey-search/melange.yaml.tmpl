@@ -181,6 +181,8 @@ test:
   pipeline:
     - name: the module loads and answers FT.CREATE / FT.SEARCH (vector and tag)
       runs: |
+        # on a failure, the server's log (a crash report with its stack trace) and the CPU the test ran on
+        trap 'rc=$?; if [ "$rc" -ne 0 ]; then echo "== /tmp/vk.log"; cat /tmp/vk.log; grep -m1 -iE "^(features|flags)" /proc/cpuinfo; fi' EXIT
         valkey-server --port 6390 --daemonize yes --dir /tmp --logfile /tmp/vk.log \
           --loadmodule /usr/lib/valkey/modules/libsearch.so
         for i in $(seq 1 30); do valkey-cli -p 6390 ping 2>/dev/null | grep -q PONG && break; sleep 1; done
